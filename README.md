@@ -5,9 +5,9 @@
 > 方法论来自 B 站 [@林怀瑾LHJ《同样跟踪纳斯达克 100，为什么国泰场外在前列？》](https://www.bilibili.com/video/BV1rdet6MEXA)（BV1rdet6MEXA）。
 > 该视频用"参与率 + 穿透 + 加权费率"三件事拆解了纳指 100 场外基金的业绩差异，本项目把同一套方法映射到标普 500。
 
-> ### 🔗 在线浏览：[**4184f4d3d49841bbbea5ce00b8ba3263.sg2.agentos-app.run**](https://4184f4d3d49841bbbea5ce00b8ba3263.sg2.agentos-app.run?v=20261121)
+> ### 🔗 在线浏览：[**点此打开最新交互报告**](https://wbapp-jqljimxgjtdq5e9haxxtbl.apps.workbuddy.host/?sharecode=TL4FGFLOSB)
 >
-> <sub>数据基准日 **2026-11-19** · 报告更新于 **2026-11-21** · 若打开后仍看到旧内容，按 `Ctrl+F5` 强制刷新（GitHub 图片与页面都有缓存）</sub>
+> <sub>数据基准日 **2026-11-19** · 报告更新于 **2026-11-21** · 打开后默认显示「最新跟踪（截至 11-19）」页签 · 若仍看到旧内容，按 `Ctrl+F5` 强制刷新</sub>
 
 - **在线版**（推荐）：上面的分享链接，打开即用，无需下载。
 - **本地版**：[`index.html`](index.html) 单文件、无外部依赖、可离线打开。
