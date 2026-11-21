@@ -133,8 +133,8 @@ footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:v
 <div class="wrap">
 
 <div class="hero">
-  <p class="sub">结构与收益来自 <b>2026 年三季报</b>（截至 <b>2026-09-30</b>）·
-  费率沿用中报 · 溢价取 9-30 收盘价 · 深度剖析更新于 <b>2026-11-16</b></p>
+  <p class="sub">最新跟踪：<b>收益 / 溢价滚动至 2026-11-19</b> · 结构与费率沿用中报、三季报 ·
+  深度剖析更新于 <b>2026-11-16</b></p>
   <h1>中国境内跟踪标普 500 的标的：谁真的拿到了指数那部分钱？</h1>
   <p class="lede">同样跟踪标普 500，2026 上半年场外收益从 <b>5.55%</b> 到 <b>6.90%</b>，相差 1.35 个百分点。
   差异不来自"选股能力"，而来自三件事：<b>实际参与率</b>、<b>加权综合费率</b>、<b>场内溢价</b>。</p>
@@ -194,8 +194,9 @@ footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:v
     <td style="text-align:left">同，且标普 500 还多一层：<b>QDII 额度紧张导致场内 ETF 常年溢价</b>，买场内/买联接都要额外付这笔钱</td></tr>
 </tbody></table></div>
 
-<div class="tabs">
-  <button class="tab on" data-t="p8">本次更新（截至 10-22）</button>
+  <div class="tabs">
+  <button class="tab on" data-t="p0">最新跟踪（截至 11-19）</button>
+  <button class="tab" data-t="p8">三季报更新（9-30）</button>
   <button class="tab" data-t="p9">逐只深度剖析</button>
   <button class="tab" data-t="p7">推荐排名（量化打分）</button>
   <button class="tab" data-t="p1">参与率与费率</button>
@@ -206,7 +207,57 @@ footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:v
   <button class="tab" data-t="p6">原始数据与出处</button>
 </div>
 
-<div class="panel on" id="p8">
+<div class="panel on" id="p0">
+  <p>收益与溢价滚动至最新交易日 <b>2026-11-19</b>；参与率 / 费率 / 规模仍取 2026 中报与三季报
+  （季报不披露期货合约市值与费率附注，无法重算）。对比基准为上一期 <b>2026-09-30</b> 三季报快照。</p>
+
+  <div class="note blue">
+    <b>一句话结论：排名几乎没变，但买入性价比明显变差。</b>前四名仍是四只场内 ETF，顺序不变；
+    第 6、7 位与第 9、10 位再次互换，都是组内分差很小的对调。真正的变化在两处：
+    <b>近一月市场回调约 7%</b>，所有产品半年收益由正转负；<b>场内溢价不降反升</b>，
+    四只 ETF 从季末 7.7%–10.2% 冲到 <b>11.26%–12.81%</b>，为历史高位区间——
+    现在买场内 ETF，买入瞬间就先损失约 11%–13% 的敞口。
+  </div>
+
+  <h3>1. 排名变化：前四不动，两组对调</h3>
+  <div class="tablebox"><table id="tl1">
+  <thead><tr><th>产品</th><th>上次（9-30）</th><th>本次（11-19）</th><th>名次</th>
+  <th>上次得分</th><th>本次得分</th><th>Δ分</th></tr></thead>
+  <tbody>__ROWS_L1__</tbody></table></div>
+  <div class="note gray">
+    分数变化看着大（部分产品 ±10 分以上），主因是<b>收益口径不同</b>：上次用三季报官方区间收益
+    （截至 9-30，半年还是 +14%），本次用日净值滚动窗口（截至 11-19，半年 −5%）。
+    <b>跨口径的绝对分数不可直接比较，看排名更稳妥。</b>参与率、费率、规模的口径两期一致。
+  </div>
+
+  <h3>2. 收益：近一月全线回调约 7%</h3>
+  <div class="tablebox"><table id="tl2">
+  <thead><tr><th>产品</th><th>近一月</th><th>半年<br><span class="dim" style="font-weight:400">9-30 → 11-19</span></th>
+  <th>一年</th><th>三年</th></tr></thead>
+  <tbody>__ROWS_L2__</tbody></table></div>
+  <div class="note gray">
+    半年 / 一年 / 三年列为两期各自口径下的净值增长率，跨期比较仅供参考；近一月为本次快照新增的滚动窗口。
+    市场短期涨跌不改变长期结构判断，三年维度各组相对次序基本稳定。
+  </div>
+
+  <h3>3. 溢价：续创高位，买入摩擦加大</h3>
+  <div class="tablebox"><table id="tl3">
+  <thead><tr><th>ETF</th><th>6/30</th><th>9/30</th><th>10/22</th><th>11/19</th>
+  <th>一年前</th><th>有效参与率<br>(11/19)</th><th>申购状态</th></tr></thead>
+  <tbody>__ROWS_L3__</tbody></table></div>
+  <div class="note">
+    <b>四只 ETF 溢价均高于一年前 6.8–8.6 个百分点</b>，说明这不是季末偶然，而是 QDII 额度紧张下的持续现象。
+    按 11-19 场内价买入，真正买到标普 500 敞口的资金只有 <b>88.45%–89.81%</b>。
+    实操上：能申赎场外联接的，优先场外；必须买场内的，先看当日实时溢价，避免在溢价高点上车。
+  </div>
+
+  <div class="note gray">
+    <b>口径与出处：</b>净值与溢价来自天天基金历史净值接口与腾讯行情日 K（截至 2026-11-19）；
+    参与率 / 费率取 2026 中报，规模 / 持仓取 2026 三季报；申购状态取各基金 11-19 净值公告。
+  </div>
+</div>
+
+<div class="panel" id="p8">
   <p>数据基准日 <b>2026-09-30</b>，来源为各基金 <b>2026 年第 3 季度报告</b>（10-27 披露）。
   参与率 / 费率仍沿用 2026 中报口径——<b>季报不披露期货合约市值，也不披露费率附注</b>。</p>
 
@@ -880,6 +931,9 @@ def main():
     LP = latest.get("products") or {}
     wr2 = json.load(open(os.path.join(ROOT, "data", "window_robust.json"),
                          encoding="utf-8"))
+    lc_path = os.path.join(ROOT, "data", "live_compare.json")
+    lc = (json.load(open(lc_path, encoding="utf-8")) if os.path.exists(lc_path)
+          else {"rank_chg": [], "returns": [], "premium": []})
 
     def idx(lst, code):
         for x in lst:
@@ -887,7 +941,55 @@ def main():
                 return x
         return {}
 
-    # 1. 排名变化
+    # ---- p0 最新跟踪 ----
+    def lpct(v):
+        return ("%+.2f%%" % v) if v is not None else "—"
+
+    # 1. 排名
+    ll1 = []
+    for x in sorted(lc["rank_chg"], key=lambda z: z["new_rank"]):
+        mv = x["move"]
+        mcls = "hi" if mv > 0 else ("lo" if mv < 0 else "dim")
+        mtxt = ("↑%d" % mv) if mv > 0 else (("↓%d" % -mv) if mv < 0 else "—")
+        d = x["delta"]
+        ll1.append('<tr><td class="name">%s<span class="code">%s</span></td>'
+                   '<td data-v="%d">%d</td><td data-v="%d"><b>%d</b></td>'
+                   '<td data-v="%d" class="%s"><b>%s</b></td>'
+                   '<td data-v="%.2f">%.2f</td><td data-v="%.2f"><b>%.2f</b></td>'
+                   '<td data-v="%.2f" class="%s">%+.2f</td></tr>'
+                   % (x["short"], x["code"], x["old_rank"], x["old_rank"],
+                      x["new_rank"], x["new_rank"], mv, mcls, mtxt,
+                      x["old_score"], x["old_score"], x["new_score"], x["new_score"],
+                      d, "hi" if d > 0 else ("lo" if d < 0 else "dim"), d))
+
+    # 2. 收益
+    ll2 = []
+    for x in sorted(lc["returns"], key=lambda z: -(z.get("new_3y") or -999)):
+        cell = lambda v, cls="": ('<td data-v="%.2f" class="%s"><b>%s</b></td>'
+                                  % (v, cls, lpct(v))) if v is not None else '<td class="dim">—</td>'
+        m = x.get("m1")
+        ll2.append('<tr><td class="name">%s<span class="code">%s</span></td>%s'
+                   '%s%s%s%s</tr>'
+                   % (x["short"], x["code"],
+                      ('<td data-v="%.2f" class="lo"><b>%s</b></td>' % (m, lpct(m))) if m is not None else '<td class="dim">—</td>',
+                      cell(x.get("new_6m")), cell(x.get("new_1y")), cell(x.get("new_3y")),
+                      cell(x.get("old_3y"))))
+
+    # 3. 溢价
+    ll3 = []
+    for x in sorted(lc["premium"], key=lambda z: -(z.get("p_latest") or -99)):
+        f = lambda v: lpct(v)
+        adj = x.get("adj_latest")
+        ll3.append('<tr><td class="name">%s<span class="code">%s</span></td>'
+                   '<td>%s</td><td>%s</td><td>%s</td>'
+                   '<td data-v="%.2f"><b>%s</b></td><td>%s</td>'
+                   '<td data-v="%.2f">%s</td><td>%s</td></tr>'
+                   % (x["short"], x["code"], f(x["p_0630"]), f(x["p_0930"]),
+                      f(x["p_1022"]), x["p_latest"], f(x["p_latest"]),
+                      f(x["p_1y"]), adj, ("%.2f%%" % adj) if adj is not None else "—",
+                      sub_label(x["code"])))
+
+    # 1. 排名变化（三季报历史）
     rq1 = []
     for r in score["ranking"]:
         x = idx(qc["rank_chg"], r["code"])
@@ -1002,6 +1104,9 @@ def main():
                                                    - min(r["bench_6m"] for r in rows)))
             .replace("__R_HIGH__", "%.2f" % meta["r_index_high"])
             .replace("__R_LOW__", "%.2f" % meta["r_index_low"])
+            .replace("__ROWS_L1__", "".join(ll1))
+            .replace("__ROWS_L2__", "".join(ll2))
+            .replace("__ROWS_L3__", "".join(ll3))
             .replace("__ROWS_Q1__", "".join(rq1))
             .replace("__ROWS_Q2__", "".join(rq2))
             .replace("__ROWS_Q3__", "".join(rq3))

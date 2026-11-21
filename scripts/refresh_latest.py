@@ -93,9 +93,11 @@ def main():
                 entry.update(price=px[code][k], price_date=k,
                              premium=(px[code][k] / nav_unit - 1) * 100.0)
                 entry["premium_adj_pct"] = rec["penetrated_pct"] / (1 + entry["premium"] / 100.0)
-                # 一年前同口径，用于展示溢价变化
-                k1y = sorted(k for k in px[code] if k <= "2025-10-22")
-                kk1y = sorted(k for k in hist.get(code, {}) if k <= "2025-10-22")
+                # 一年前同口径，用于展示溢价变化（按基准日动态回推一年）
+                from datetime import date as _date, timedelta as _td
+                y1_cut = str(_date.fromisoformat(asof) - _td(days=365))
+                k1y = sorted(k for k in px[code] if k <= y1_cut)
+                kk1y = sorted(k for k in hist.get(code, {}) if k <= y1_cut)
                 if k1y and kk1y:
                     n1y = hist[code][kk1y[-1]]["nav"]
                     entry["price_1y"] = px[code][k1y[-1]]

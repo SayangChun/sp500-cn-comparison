@@ -10,6 +10,8 @@ D = lambda n: json.load(open(os.path.join(ROOT, "data", n), encoding="utf-8"))
 sc, prev = D("score.json"), D("score_20261022.json")
 qc = D("q3_compare.json")
 wr, lt, an = D("window_robust.json"), D("latest.json"), D("analysis.json")
+lc = D("live_compare.json")
+SUB = lt.get("subscribe") or {}
 QC = {k: qc[k] for k in ("rank_chg", "scale", "hold", "premium", "quarter")}
 rows = sc["ranking"]
 O = {r["code"]: r for r in prev["ranking"]}
@@ -25,7 +27,36 @@ def f2(v):
 
 
 # ---------------------------------------------------------------- 更新记录
+_live = []
+_live.append("**2026-11-21 更新（数据基准日 %s）**" % lt["asof"])
+_live.append("")
+_live.append("按最新交易日刷新收益与溢价（参与率 / 费率 / 规模仍沿用中报与三季报口径）。"
+             "**结论：排名几乎没变，但买入性价比明显变差。**前四名仍是四只场内 ETF、顺序不变；"
+             "第 6/7 位、第 9/10 位各对调一次，都是组内分差很小的互换。")
+_live.append("")
+_live.append("两处实质变化：")
+_live.append("")
+_live.append("1. **近一月市场回调约 7%**，所有产品半年收益由正转负；"
+             "跨两期看绝对分数会差 10 分以上，主因是收益口径从三季报官方区间（截至 9-30，半年 +14%）"
+             "换成日净值滚动窗口（截至 11-19，半年 −5%），**跨口径分数不可直接比，看排名更稳**。")
+_live.append("2. **场内溢价续创新高**：四只 QDII ETF 从季末 7.72%–10.21% 升到 "
+             "**11.26%–12.81%**，均高于一年前 6.8–8.6 个百分点；"
+             "按 11-19 场内价买入，真正买到的指数敞口只有 88.45%–89.81%。")
+_live.append("")
+_live.append("| 产品 | 上次（9-30） | 本次（11-19） | 名次 |")
+_live.append("|---|---:|---:|---:|")
+for x in sorted(lc["rank_chg"], key=lambda z: z["new_rank"]):
+    mv = x["move"]
+    m = "↑%d" % mv if mv > 0 else ("↓%d" % -mv if mv < 0 else "—")
+    _live.append("| %s `%s` | %d | **%d** | %s |"
+                 % (x["short"], x["code"], x["old_rank"], x["new_rank"], m))
+_live.append("")
+_live.append("> 上次口径：三季报官方区间收益，截至 2026-09-30。本次口径：日净值滚动窗口，截至 %s。"
+             % lt["asof"])
+_live.append("")
+
 u = ["## 🔄 更新记录", "",
+     "\n".join(_live), "",
      "**2026-11-16 更新：新增「逐只深度剖析」**", "",
      "评分与排名不变（仍为 2026-09-30 三季报口径）。本轮不再刷新数据，而是把每只基金往下挖一层——",
      "新增章节 + 网页页签，逐只拆解 8 个维度：**经理**（任职/从业/换人/同时在管多少只）、"
@@ -243,17 +274,20 @@ mt += ["", "> **穿透后参与率** ＝ 联接层持有的目标 ETF 占净值�
 MT = "\n".join(mt)
 
 # ---------------------------------------------------------------- 溢价表
-pt = ["### 场内溢价：四个时点对照", "",
-      "| ETF | 2026-06-30 | 2026-09-30 | 2026-10-22 | 有效参与率(9-30) | 申购状态 |",
-      "|---|---:|---:|---:|---:|:---|"]
+LPREM = {x["code"]: x for x in lc["premium"]}
+pt = ["### 场内溢价：五个时点对照", "",
+      "| ETF | 6-30 | 9-30 | 10-22 | **11-19** | 一年前 | 有效参与率(11-19) | 申购状态 |",
+      "|---|---:|---:|---:|---:|---:|---:|:---|"]
 for x in sorted(qc["premium"], key=lambda z: -(z["p_0930"] or 0)):
     f = lambda v: ("%+.2f%%" % v) if v is not None else "—"
-    pt.append("| %s<br>`%s` | %s | **%s** | %s | **%.2f%%** | %s |"
+    lv = LPREM.get(x["code"], {})
+    pt.append("| %s<br>`%s` | %s | %s | %s | **%s** | %s | **%s** | %s |"
               % (x["short"], x["code"], f(x["p_0630"]), f(x["p_0930"]),
-                 f(x["p_latest"]), x["adj_0930"],
-                 (LP.get(x["code"]) or {}).get("sgzt") or "—"))
+                 f(x["p_latest"]), f(lv.get("p_latest")), f(lv.get("p_1y")),
+                 ("%.2f%%" % lv["adj_latest"]) if lv.get("adj_latest") is not None else "—",
+                 (SUB.get(x["code"]) or {}).get("sgzt") or "—"))
 pt += ["", "> **溢价调整后参与率** ＝ 穿透后参与率 ÷ (1 + 溢价率)。"
-           "9-30 按场内价买入，真正买到指数敞口的钱只有 90.5%–92.8%。",
+           "11-19 按场内价买入，真正买到指数敞口的钱只有 88.45%–89.81%，较 9-30 又低约 2 个百分点。",
        "> 口径提醒：QDII 净值有 T+1 披露时滞，同日「收盘价 ÷ 净值」会把隔夜美股涨跌算进溢价，"
        "严谨计算应用 `价格(T) ÷ 净值(T-1)`。", ""]
 PT = "\n".join(pt)

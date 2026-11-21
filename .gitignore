@@ -4,6 +4,7 @@ data/txt/
 
 # 工作区内部数据（记忆/缓存），不随仓库分发
 .workbuddy-ai/
+.tmp_probe/
 
 # Python
 __pycache__/
