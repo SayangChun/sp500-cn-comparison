@@ -4,6 +4,8 @@ data/txt/
 
 # 工作区内部数据（记忆/缓存），不随仓库分发
 .workbuddy-ai/
+.workbuddy/
+.wbapp_*.genie
 .tmp_probe/
 
 # Python

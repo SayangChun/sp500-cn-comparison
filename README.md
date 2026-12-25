@@ -5,11 +5,14 @@
 > 方法论来自 B 站 [@林怀瑾LHJ《同样跟踪纳斯达克 100，为什么国泰场外在前列？》](https://www.bilibili.com/video/BV1rdet6MEXA)（BV1rdet6MEXA）。
 > 该视频用"参与率 + 穿透 + 加权费率"三件事拆解了纳指 100 场外基金的业绩差异，本项目把同一套方法映射到标普 500。
 
-> ### 🔗 在线浏览：[**点此打开最新交互报告**](https://wbapp-jqljimxgjtdq5e9haxxtbl.apps.workbuddy.host/?sharecode=TL4FGFLOSB)
+> ### 🔗 在线浏览（推荐固定地址）：[**https://sayangchun.github.io/sp500-cn-comparision/**](https://sayangchun.github.io/sp500-cn-comparision/)
 >
-> <sub>数据基准日 **2026-11-19** · 报告更新于 **2026-11-21** · 打开后默认显示「最新跟踪（截至 11-19）」页签 · 若仍看到旧内容，按 `Ctrl+F5` 强制刷新</sub>
+> <sub>个人博客固定子站，已自动定时更新最新官方数据 · 默认首屏为「最新官方数据与溢价走势」 · 备用临时发布链接：[WorkBuddy 分享版](https://wbapp-jqljimxgjtdq5e9haxxtbl.apps.workbuddy.host/?sharecode=TL4FGFLOSB)</sub>
 
-- **在线版**（推荐）：上面的分享链接，打开即用，无需下载。
+- **2026-12-25 新增「最新官方数据与溢价走势」模块**（代码：`scripts/official_data.py` + `scripts/build_live_panel.py`，定时更新由博客仓库工作流执行）：
+  - 场内扩至 5 只（4 只 ETF + 易方达 LOF `161125`），场外补齐 16 只人民币份额（含新设 T 类 `031530`、`031837`）；
+  - 净值、费率、限购/定投/节假日休市/停复牌全部以基金公司公告 PDF 与官方净值披露接口为准，历史溢价用「收盘价 ÷ 严格早于当日的最近 FSRQ 净值」自算并与参考站 241/241 天核对一致；
+  - **口径勘误**：旧「11-19 最新跟踪」用 `P(t) ÷ FSRQ=t 净值` 混入了当晚尚未开盘的美股涨跌（11-19 博时虚算为 12.81%，对齐昨夜美股口径为 10.56%），该页签已改为「历史快照（11-19，含勘误）」；同时更正了此前「联接按目标 ETF 收盘价估值」的旧猜测（回归证明联接按 ETF 净值传导）。
 - **本地版**：[`index.html`](index.html) 单文件、无外部依赖、可离线打开。
 - **GitHub Pages**（可选）：仓库 **Settings → Pages → Source: Deploy from a branch → main / (root)**，之后访问 `https://sayangchun.github.io/sp500-cn-comparison/`。
 - **不想点开也行**：下面就是 Markdown 版主表，GitHub 上可直接读。
