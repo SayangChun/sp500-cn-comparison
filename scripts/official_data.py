@@ -399,29 +399,43 @@ def fetch_quotes_all():
     return quotes, es, spx_q, fx
 
 
+def _kline_urls(param):
+    # web.ifzq.gtimg.cn 偶发被腾讯 WAF 拦截（501 JS 挑战页），proxy.finance.qq.com 同路径更稳定
+    return [
+        "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get?param=" + param,
+        "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=" + param,
+    ]
+
+
 def fetch_klines(sym, start_year, end_year):
     """腾讯不复权日 K（day 字段，不用 qfq 前复权），分段拉全历史。返回 {date: close}"""
     out = {}
     for y in range(start_year, end_year + 1, 3):
         s = "%d-01-01" % y
         e = "%d-12-31" % min(end_year, y + 2)
-        url = ("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=%s,day,%s,%s,900,"
-               % (sym, s, e))
-        j = get_json(url, timeout=20, retries=4)
-        node = ((j or {}).get("data") or {}).get(sym) or {}
-        rows = node.get("day") or []
+        rows = []
+        for url in _kline_urls("%s,day,%s,%s,900," % (sym, s, e)):
+            j = get_json(url, timeout=15, retries=2)
+            node = ((j or {}).get("data") or {}).get(sym) or {}
+            rows = node.get("day") or []
+            if rows:
+                break
         for r in rows:
             try:
                 out[r[0]] = float(r[2])
             except (IndexError, ValueError, TypeError):
                 pass
-        time.sleep(0.35)
+        time.sleep(0.25)
     return out
 
 
 def fetch_spx_daily():
     """标普500现货日收盘：优先腾讯美股指数日 K（usfqkline 带 qfq 参数，返回完整日线），东财 push2his 兜底。"""
-    j = get_json("https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param=usINX,day,,,60,qfq", timeout=20, retries=3)
+    j = None
+    for host in ("https://proxy.finance.qq.com/ifzqgtimg", "https://web.ifzq.gtimg.cn"):
+        j = get_json(host + "/appstock/app/usfqkline/get?param=usINX,day,,,60,qfq", timeout=15, retries=2)
+        if ((j or {}).get("data") or {}).get("usINX"):
+            break
     node = ((j or {}).get("data") or {}).get("usINX") or {}
     rows = node.get("day") or node.get("qfqday") or []
     out = {}
@@ -450,7 +464,11 @@ def fetch_spx_daily():
 
 
 def fetch_fx_daily():
-    j = get_json("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=whUSDCNY,day,,,40,")
+    j = None
+    for url in _kline_urls("whUSDCNY,day,,,40,"):
+        j = get_json(url, timeout=15, retries=2)
+        if ((j or {}).get("data") or {}).get("whUSDCNY", {}).get("day"):
+            break
     node = ((j or {}).get("data") or {}).get("whUSDCNY") or {}
     out = {}
     for r in node.get("day") or []:
@@ -1208,10 +1226,21 @@ def main():
         history = prev_hist
     else:
         history = {"dates": closed_dates, "series": {}}
+        latest_closed = max([x["last_close_date"] for x in listed_out if x.get("last_close_date")] or [None])
+        prev_series = prev_hist.get("series") or {}
         for item in listed_out:
             c = item["code"]
             ca, na, aa, ba, nda = aligned_by_code[c]
-            history["series"][c] = {"c": ca, "n": na, "a": aa, "b": ba, "nd": nda}
+            # 单只产品日 K 若缺尾（例如部分分段被 WAF 拦截但并集长度没缩水），该代码序列单独回退到上次完整快照
+            idx_valid = [i for i, v in enumerate(aa) if v is not None]
+            last_ok_d = closed_dates[idx_valid[-1]] if idx_valid else None
+            ps = prev_series.get(c) or {}
+            pa = ps.get("a") or []
+            if latest_closed and (last_ok_d is None or last_ok_d < latest_closed) and pa and ps.get("nd"):
+                warnings.append("%s 日 K 最新有效历史日期（%s）落后于场内最新交易日（%s），该代码历史序列沿用上次完整快照" % (c, last_ok_d, latest_closed))
+                history["series"][c] = ps
+            else:
+                history["series"][c] = {"c": ca, "n": na, "a": aa, "b": ba, "nd": nda}
 
     payload_core = {
         "nav_asof": max([x["nav_date"] for x in listed_out if x["nav_date"]] or [None]),
