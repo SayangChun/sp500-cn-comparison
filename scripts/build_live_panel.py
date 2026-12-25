@@ -152,23 +152,24 @@ def build_panel_html(fd):
         prem = x.get("prem_rt")
         prem_cls = "prem" if (prem or 0) >= 0 else "prem lo"
         prem_s = ("%.2f%%" % prem) if prem is not None else "—"
-        qc = x.get("quote_chg_pct") or 0
-        qc_s = ("+%.2f%%" % qc) if qc >= 0 else ("%.2f%%" % qc)
+        qc = x.get("quote_chg_pct")
+        qc_s = ("%.2f%%" % qc if qc < 0 else "+%.2f%%" % qc) if qc is not None else "—"
+        nav_s = ("%.4f" % x["nav"]) if x.get("nav") is not None else "—"
+        naive_s = ("%.2f%%" % x["prem_naive"]) if x.get("prem_naive") is not None else "—"
         cards_html.append(
             '<div class="lv-mcard">'
             '<div class="nm"><span class="dot" style="background:%s"></span>%s '
             '<span class="chip %s">%s</span></div>'
             '<div class="px">%s <span style="font-size:12px;font-weight:500;color:%s">%s</span></div>'
             '<div class="row2"><span>修正实时溢价</span><span class="%s">%s</span></div>'
-            '<div class="sm">最新净值 %.4f（FSRQ %s）<br>账面静态溢价 %.2f%% ｜ 行情 %s（%s）</div>%s'
+            '<div class="sm">最新净值 %s（FSRQ %s）<br>账面静态溢价 %s ｜ 行情 %s（%s）</div>%s'
             '</div>' % (
                 esc(x["color"]), esc(x["short"]), "lv-sh" if x["kind"] == "LOF" else "etf", esc(x["kind"]),
                 ("%.3f" % x["price"]) if x.get("price") is not None else "—",
-                "#0d9488" if qc < 0 else "#c0392b", qc_s,
-                prem_cls, prem_s, x.get("nav") or 0, esc(x.get("nav_date")),
-                x.get("prem_naive") or 0, esc((x.get("quote_time") or "")[11:16]), esc(x.get("market_phase")),
+                "#0d9488" if (qc or 0) < 0 else "#c0392b", qc_s,
+                prem_cls, prem_s, nav_s, esc(x.get("nav_date")),
+                naive_s, esc((x.get("quote_time") or "")[11:16]), esc(x.get("market_phase")),
                 halt_txt))
-    # 上面 quote_chg 字符串不需要 fmt_pct 套 HTML，直接用上面的纯文本表达式（已处理正负号）
 
     # 场内详表行
     lrows = []
@@ -176,40 +177,46 @@ def build_panel_html(fd):
         halts = x.get("today_halts") or []
         halt_html = ""
         if halts:
-            links = "；".join('<a href="%s" target="_blank" rel="noopener">停复牌公告</a>' % esc(h["url"]) for h in halts[:1])
-            halt_html = '<div class="lv-note-inline" style="color:#c0392b">今日 %s–%s 停牌已复牌（%s）</div>' % (
-                esc(halts[0].get("start")), esc(halts[0].get("end")), links)
-        elif x["code"] == "513650":
-            # 南方午间溢价风险公告链接：从 risk_ann 找今日第一条
-            rlinks = [a for a in (x.get("risk_ann") or []) if a["date"] == fd.get("today")]
+            links = '<a href="%s" target="_blank" rel="noopener">停复牌公告</a>' % esc(halts[0]["url"])
+            if halts[0].get("end"):
+                halt_html = '<div class="lv-note-inline" style="color:#c0392b">今日 %s–%s 停牌后复牌（%s）</div>' % (
+                    esc(halts[0].get("start")), esc(halts[0].get("end")), links)
+            else:
+                halt_html = '<div class="lv-note-inline" style="color:#c0392b">今日有停复牌公告（%s）</div>' % links
+        else:
+            rlinks = [a for a in (x.get("risk_ann") or []) if a.get("date") == fd.get("today") and a.get("kind") == "warn"]
             if rlinks:
                 halt_html = '<div class="lv-note-inline"><a href="%s" target="_blank" rel="noopener">今日溢价风险提示公告 ↗</a></div>' % esc(rlinks[0]["url"])
+        mg, cu = x.get("mgmt_fee"), x.get("cust_fee")
+        fee_tot = round(mg + cu, 2) if (mg is not None and cu is not None) else None
+        fee_s = ("%.2f%%" % fee_tot) if fee_tot is not None else "—"
+        mgc_s = "管 %s 托 %s" % (("%.2f" % mg) if mg is not None else "—", ("%.2f" % cu) if cu is not None else "—")
+        nav_s = ("%.4f" % x["nav"]) if x.get("nav") is not None else "—"
         lrows.append(
             "<tr>"
             '<td class="name"><b>%s</b><span class="lv-code">%s · %s</span></td>'
-            '<td data-v="%.4f"><b>%.3f</b><span class="lv-code">%s · %s</span></td>'
+            '<td data-v="%.4f"><b>%s</b><span class="lv-code">%s · %s</span></td>'
             '<td data-v="%.4f">%s</td>'
-            '<td data-v="%.1f">%.2f 亿</td>'
-            '<td data-v="%.4f">%.4f<span class="lv-code">FSRQ %s</span></td>'
-            '<td data-v="%.2f"><b class="lv-up">+%.2f%%</b></td>'
-            '<td data-v="%.2f">%.2f%%</td>'
-            '<td data-v="%.2f">%.2f%%</td>'
+            '<td data-v="%.1f">%s</td>'
+            '<td data-v="%.4f">%s<span class="lv-code">FSRQ %s</span></td>'
             '<td data-v="%.2f">%s</td>'
-            '<td data-v="%.2f">%.2f%%<span class="lv-code">管 %.2f 托 %.2f</span></td>'
+            '<td data-v="%.2f">%s</td>'
+            '<td data-v="%.2f">%s</td>'
+            '<td data-v="%.2f">%s</td>'
+            '<td data-v="%.2f">%s<span class="lv-code">%s</span></td>'
             '<td data-v="%.2f">%s<span class="lv-code">截至 %s</span></td>'
-            '<td class="wrapcell">二级市场正常实时买卖%s</td>'
+            '<td class="wrapcell">二级市场实时买卖（非节假日休市时）%s</td>'
             "</tr>" % (
                 esc(x["name"]), esc(x["code"]), esc(x["kind"]),
-                x.get("price") or 0, x.get("price") or 0, esc(x.get("quote_time")), esc(x.get("market_phase")),
+                x.get("price") or 0, ("%.3f" % x["price"]) if x.get("price") is not None else "—", esc(x.get("quote_time")), esc(x.get("market_phase")),
                 x.get("quote_chg_pct") or 0, fmt_pct(x.get("quote_chg_pct")),
-                (x.get("amount_wan") or 0) / 10000.0, (x.get("amount_wan") or 0) / 10000.0,
-                x.get("nav") or 0, x.get("nav") or 0, esc(x.get("nav_date")),
-                x.get("prem_rt") or 0, x.get("prem_rt") or 0,
-                x.get("prem_naive") or 0, x.get("prem_naive") or 0,
-                x.get("prem_last_close_aligned") or 0, x.get("prem_last_close_aligned") or 0,
+                (x.get("amount_wan") or 0) / 10000.0, ("%.2f 亿" % ((x.get("amount_wan") or 0) / 10000.0)) if x.get("amount_wan") is not None else "—",
+                x.get("nav") or 0, nav_s, esc(x.get("nav_date")),
+                x.get("prem_rt") or 0, fmt_pct(x.get("prem_rt")),
+                x.get("prem_naive") or 0, fmt_pct(x.get("prem_naive")),
+                x.get("prem_last_close_aligned") or 0, fmt_pct(x.get("prem_last_close_aligned")),
                 x.get("ret_1y") or 0, fmt_pct(x.get("ret_1y")),
-                (x.get("mgmt_fee") or 0) + (x.get("cust_fee") or 0), (x.get("mgmt_fee") or 0) + (x.get("cust_fee") or 0),
-                x.get("mgmt_fee") or 0, x.get("cust_fee") or 0,
+                fee_tot or 0, fee_s, mgc_s,
                 x.get("scale_yi") or 0, ("%.2f 亿" % x["scale_yi"]) if x.get("scale_yi") else "—", esc(x.get("scale_date")),
                 halt_html))
 
@@ -222,12 +229,14 @@ def build_panel_html(fd):
         mg = x.get("mgmt_fee")
         cu = x.get("cust_fee")
         s_now = x.get("service_fee_now") if x.get("service_fee_now") is not None else 0.0
-        tot_now = round((mg or 0) + (cu or 0) + s_now, 2)
-        fee_line2 = "管%.2f 托%.2f 销%.2f" % (mg or 0, cu or 0, s_now)
+        tot_now = round(mg + cu + s_now, 2) if (mg is not None and cu is not None) else None
+        fee_line2 = "管%s 托%s 销%.2f" % (("%.2f" % mg) if mg is not None else "—", ("%.2f" % cu) if cu is not None else "—", s_now)
         fee_title = (x.get("fee_note") or "") or "F10 合同名义管理费率+托管费率+销售服务费率；联接基金持有自家目标ETF部分豁免本层管托费"
-        if x["code"] == "031837":
+        if x["code"] == "031837" and tot_now is not None:
             fee_line2 = "优惠销 0.00（标准 0.20）"
             tot_now = 0.56  # 0.36 + 0.20 + 0.00 当前推广期
+        tot_s = ("%.2f%%" % tot_now) if tot_now is not None else "—"
+        nav_cell_s = ("%.4f" % x["nav"]) if x.get("nav") is not None else "—"
         redeem_cell = esc(x.get("shzt") or "—")
         if x.get("today_holiday_note"):
             hs = x.get("holiday_sources") or []
@@ -253,11 +262,11 @@ def build_panel_html(fd):
             '<tr data-share="%s" data-status="%s" data-family="%s" data-text="%s">' % (
                 esc(x["share"]), status_key, esc(x["family"]), esc(search_txt))
             + '<td class="name"><b>%s</b>%s<span class="lv-code">%s</span></td>' % (esc(x["short"]), t_badge, esc(x["code"]))
-            + '<td data-v="%.4f">%.4f<span class="lv-code">%s</span></td>' % (x.get("nav") or 0, x.get("nav") or 0, esc(x.get("nav_date")))
+            + '<td data-v="%.4f">%s<span class="lv-code">%s</span></td>' % (x.get("nav") or 0, nav_cell_s, esc(x.get("nav_date")))
             + '<td data-v="%s">%s</td>' % (x["ret_1m"] if x.get("ret_1m") is not None else -9999, fmt_pct(x.get("ret_1m")))
             + '<td data-v="%s">%s</td>' % (x["ret_1y"] if x.get("ret_1y") is not None else -9999, fmt_pct(x.get("ret_1y")))
-            + '<td data-v="%.2f" title="%s"><b>%.2f%%</b><span class="lv-code">%s</span></td>' % (
-                tot_now, esc(fee_title), tot_now, esc(fee_line2))
+            + '<td data-v="%.2f" title="%s"><b>%s</b><span class="lv-code">%s</span></td>' % (
+                tot_now or 0, esc(fee_title), tot_s, esc(fee_line2))
             + '<td data-v="%s">%s<span class="lv-code">%s</span></td>' % (
                 x.get("scale_yi") if x.get("scale_yi") is not None else -1,
                 ("%.2f 亿" % x["scale_yi"]) if x.get("scale_yi") else "未披露", esc(x.get("scale_date") or "成立未满季"))
@@ -348,6 +357,7 @@ def build_panel_html(fd):
     html_doc = """
 <p class="sub">数据基准：官方最新已披露单位净值 <b>FSRQ=__NAV_ASOF__</b> · 场内行情时间戳见各卡片/表格（A股当前为 <b>__APHASE__</b>） ·
 本模块数据生成于 <b>__GEN__</b>（由脚本定时抓取官方源自动重算，核心数据无变化不重发）。</p>
+__WARN_HTML__
 
 <div class="lv-banner">
   <b>📌 当前最新官方状态（先看这三条，避免被第三方网站的旧字段误导）：</b>
@@ -485,7 +495,15 @@ __ANCHOR_NOTE__ ES 期货最新 <b>__ES_PRICE__</b>（较昨结 __ES_CHG__%，�
 """
 
     options_html = "".join('<option value="%s">%s（%s）</option>' % (x["code"], esc(x["short"]), esc(x["code"])) for x in listed)
+    warns = fd.get("warnings") or []
+    warn_html = ""
+    if warns:
+        warn_html = ('<div class="note" style="background:#fffbeb;border-color:#fde68a;color:#92400e">'
+                     '<b>数据健康提示：</b>本轮部分数据源响应超时，以下字段已沿用上次成功快照（未填 0、未编造），下次定时运行会自动重试恢复：'
+                     '<ul style="margin:4px 0 0;padding-left:18px">' + "".join("<li>%s</li>" % esc(w) for w in warns) + "</ul></div>")
+
     html_doc = (html_doc
+                .replace("__WARN_HTML__", warn_html)
                 .replace("__LI1__", li1)
                 .replace("__LI2__", li2)
                 .replace("__ANCHOR_NOTE__", anchor_note)
@@ -495,8 +513,6 @@ __ANCHOR_NOTE__ ES 期货最新 <b>__ES_PRICE__</b>（较昨结 __ES_CHG__%，�
                 .replace("__SPX_LAST__", ("%.2f" % spx.get("last_close")) if spx.get("last_close") else "—")
                 .replace("__SPX_LAST_DATE__", esc(spx.get("last_date")))
                 .replace("__SPX_CHG__", ("%.3f" % spx.get("spx_chg_since_nav_pct")) if spx.get("spx_chg_since_nav_pct") is not None else "0")
-                .replace("__PREM_MIN__", "%.2f" % min(x["prem_rt"] for x in listed if x.get("prem_rt") is not None))
-                .replace("__PREM_MAX__", "%.2f" % max(x["prem_rt"] for x in listed if x.get("prem_rt") is not None))
                 .replace("__ES_PRICE__", ("%.2f" % (fd.get("es_futures") or {}).get("price")) if (fd.get("es_futures") or {}).get("price") else "—")
                 .replace("__ES_CHG__", ("+%.2f%%" % (fd.get("es_futures") or {}).get("chg_pct")) if (fd.get("es_futures") or {}).get("chg_pct") is not None else "—")
                 .replace("__ES_TIME__", esc((fd.get("es_futures") or {}).get("quote_time") or "—"))

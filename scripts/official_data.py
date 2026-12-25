@@ -30,6 +30,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 
@@ -206,18 +207,39 @@ RULE_NOISE = re.compile(
 
 
 # ---------------------------------------------------------------- HTTP 与工具
-def http_get(url, referer="", timeout=30, retries=3, binary=False):
-    cmd_base = ["curl", "-sS", "-L", "--max-time", str(timeout), "-A", UA]
+T_START = time.time()
+
+
+def time_budget_exceeded():
+    return (time.time() - T_START) > 210
+
+
+def http_get(url, referer="", timeout=15, retries=2, binary=False):
+    """curl 优先（独立 connect-timeout 防挂死 + 递增退避防并发限流）；urllib 兜底。"""
+    cmd_base = ["curl", "-sS", "-L", "--connect-timeout", "8", "--max-time", str(timeout), "-A", UA]
     if referer:
         cmd_base += ["-H", "Referer: " + referer]
+    headers = {"User-Agent": UA, "Accept": "*/*"}
+    if referer:
+        headers["Referer"] = referer
     for i in range(retries):
         try:
-            p = subprocess.run(cmd_base + [url], capture_output=True, timeout=timeout + 10)
+            p = subprocess.run(cmd_base + [url], capture_output=True, timeout=timeout + 8)
             if p.returncode == 0 and p.stdout:
                 return p.stdout if binary else p.stdout.decode("utf-8", "ignore")
         except Exception:
             pass
-        time.sleep(1.0 * (i + 1) + random.random() * 0.5)
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read()
+                if raw:
+                    return raw if binary else raw.decode("utf-8", "ignore")
+        except Exception:
+            pass
+        if i < retries - 1:
+            time.sleep(0.8 * (i + 1) + random.random() * 0.5)
+    log("GET 多次失败已跳过: %s" % url[:110])
     return b"" if binary else ""
 
 
@@ -385,7 +407,7 @@ def fetch_klines(sym, start_year, end_year):
         e = "%d-12-31" % min(end_year, y + 2)
         url = ("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=%s,day,%s,%s,900,"
                % (sym, s, e))
-        j = get_json(url)
+        j = get_json(url, timeout=20, retries=4)
         node = ((j or {}).get("data") or {}).get(sym) or {}
         rows = node.get("day") or []
         for r in rows:
@@ -393,23 +415,38 @@ def fetch_klines(sym, start_year, end_year):
                 out[r[0]] = float(r[2])
             except (IndexError, ValueError, TypeError):
                 pass
-        time.sleep(0.25)
+        time.sleep(0.35)
     return out
 
 
 def fetch_spx_daily():
+    """标普500现货日收盘：优先腾讯美股指数日 K（usfqkline 带 qfq 参数，返回完整日线），东财 push2his 兜底。"""
+    j = get_json("https://web.ifzq.gtimg.cn/appstock/app/usfqkline/get?param=usINX,day,,,60,qfq", timeout=20, retries=3)
+    node = ((j or {}).get("data") or {}).get("usINX") or {}
+    rows = node.get("day") or node.get("qfqday") or []
+    out = {}
+    for r in rows:
+        try:
+            out[r[0]] = float(r[2])
+        except (IndexError, ValueError, TypeError):
+            pass
+    if len(out) >= 10:
+        return out
     url = ("https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=100.SPX"
            "&fields1=f1,f2&fields2=f51,f53&klt=101&fqt=0&end=20500101&lmt=40")
-    j = get_json(url)
-    out = {}
-    for line in (((j or {}).get("data") or {}).get("klines") or []):
-        p = line.split(",")
-        if len(p) >= 2:
-            try:
-                out[p[0]] = float(p[1])
-            except ValueError:
-                pass
-    return out
+    for attempt in range(3):
+        j = get_json(url, timeout=15, retries=1)
+        for line in (((j or {}).get("data") or {}).get("klines") or []):
+            p = line.split(",")
+            if len(p) >= 2:
+                try:
+                    out[p[0]] = float(p[1])
+                except ValueError:
+                    pass
+        if out:
+            return out
+        time.sleep(2.0 * (attempt + 1))
+    return {}
 
 
 def fetch_fx_daily():
@@ -456,7 +493,8 @@ def save_cache():
     slim = {}
     for k in keys:
         item = CACHE[k]
-        slim[k] = {"text": (item.get("text") or "")[:6000], "tables": (item.get("tables") or [])[:8]}
+        slim[k] = {"text": (item.get("text") or "")[:6000], "tables": (item.get("tables") or [])[:8],
+                   "tables_done": bool(item.get("tables_done"))}
     os.makedirs(os.path.dirname(CACHE_JSON), exist_ok=True)
     tmp = CACHE_JSON + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -464,34 +502,39 @@ def save_cache():
     os.replace(tmp, CACHE_JSON)
 
 
-def extract_pdf(url, max_pages=5):
+def extract_pdf(url, max_pages=3, need_tables=False):
     try:
         import pdfplumber
     except ImportError:
         pdfplumber = None
     if pdfplumber is None:
-        return {"text": "", "tables": [], "no_pdf_lib": True}
-    raw = http_get(url, referer="https://data.eastmoney.com/", timeout=45, binary=True)
+        return {"text": "", "tables": [], "no_pdf_lib": True, "tables_done": need_tables}
+    raw = http_get(url, referer="https://data.eastmoney.com/", timeout=20, retries=2, binary=True)
     if not raw.startswith(b"%PDF"):
-        return {"text": "", "tables": []}
+        return {"text": "", "tables": [], "tables_done": need_tables}
     texts, tables = [], []
     try:
         with pdfplumber.open(io.BytesIO(raw)) as pdf:
             for p in pdf.pages[:max_pages]:
                 texts.append(p.extract_text() or "")
-                for tb in (p.extract_tables() or []):
-                    clean = [[re.sub(r"\s+", "", (c or "")) for c in row] for row in tb]
-                    if any(any(r) for r in clean):
-                        tables.append(clean)
+                if need_tables:
+                    for tb in (p.extract_tables() or []):
+                        clean = [[re.sub(r"\s+", "", (c or "")) for c in row] for row in tb]
+                        if any(any(r) for r in clean):
+                            tables.append(clean)
     except Exception as e:
         texts.append("PDF_PARSE_ERR " + str(e))
     text = re.sub(r"[ \t]+", " ", "\n".join(texts))
-    return {"text": text, "tables": tables}
+    return {"text": text, "tables": tables, "tables_done": need_tables}
 
 
-def cached_pdf(aid):
-    if aid not in CACHE:
-        CACHE[aid] = extract_pdf(ann_url(aid))
+def cached_pdf(aid, need_tables=False):
+    if aid in CACHE and (not need_tables or CACHE[aid].get("tables_done")):
+        return CACHE[aid]
+    if time_budget_exceeded():
+        # 超出软时间预算：只用已有缓存，不再下载新 PDF
+        return CACHE.get(aid, {"text": "", "tables": []})
+    CACHE[aid] = extract_pdf(ann_url(aid), max_pages=3 if not need_tables else 5, need_tables=need_tables)
     return CACHE[aid]
 
 
@@ -633,18 +676,37 @@ def main():
     today_str = now_bjt.strftime("%Y-%m-%d")
     log("开始抓取官方数据：当前北京时间 %s" % now_bjt.strftime("%Y-%m-%d %H:%M:%S"))
 
+    # 预加载上次成功快照，用于海外源瞬时失败时的非空回退（绝不把缺失填成 0）
+    prev = None
+    if os.path.exists(OUT_JSON):
+        try:
+            prev = json.load(open(OUT_JSON, encoding="utf-8"))
+        except Exception:
+            prev = None
+    prev_lmap = {x["code"]: x for x in ((prev or {}).get("listed") or [])}
+    prev_omap = {x["code"]: x for x in ((prev or {}).get("otc") or [])}
+    F10_KEYS = ("mgmt_fee", "cust_fee", "service_fee", "scale_yi", "scale_date", "est_date",
+                "manager", "company", "benchmark", "target_index", "fund_type")
+    warnings = []
+
+    def fill_f10_from_prev(f10, prev_row, code):
+        if not prev_row:
+            return f10
+        for k in F10_KEYS:
+            if f10.get(k) is None and prev_row.get(k) is not None:
+                f10[k] = prev_row[k]
+        return f10
+
     # 1. 净值历史（20 个唯一代码）与 lsjz 最新状态（合并 lsjz 最新净值防 CDN 缓存滞后）
     nav_maps, acc_maps, lsjz_map = {}, {}, {}
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         futs = [ex.submit(fetch_pingzhong, c) for c in ALL_META_CODES]
         for f in as_completed(futs):
             c, nav, acc = f.result()
             if nav:
                 nav_maps[c] = nav
                 acc_maps[c] = acc
-            log("净值历史 %s: %d 条（最新 %s）" % (c, len(nav), max(nav) if nav else "无"))
-    time.sleep(1.0)
-    with ThreadPoolExecutor(max_workers=3) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         futs = [ex.submit(fetch_lsjz, c) for c in ALL_META_CODES]
         for f in as_completed(futs):
             c, rows = f.result()
@@ -652,21 +714,27 @@ def main():
             for r in rows:
                 if r["date"] and r["nav"] is not None:
                     nav_maps.setdefault(c, {})[r["date"]] = r["nav"]
-            time.sleep(0.3)
+    log("净值历史与 lsjz 完成（%.1fs）：pingzhong 有效 %d/%d，lsjz 有效 %d/%d" % (
+        time.time() - T_START, sum(1 for v in nav_maps.values() if len(v) > 100), len(ALL_META_CODES),
+        sum(1 for v in lsjz_map.values() if v), len(ALL_META_CODES)))
 
     # 2. F10 基本概况（费率、规模、成立日、业绩基准）
     f10_map = {}
-    with ThreadPoolExecutor(max_workers=3) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         futs = [ex.submit(fetch_jbgk, c) for c in ALL_META_CODES]
         for f in as_completed(futs):
             c, d = f.result()
             f10_map[c] = d
-            time.sleep(0.15)
+    log("F10 基本概况完成（%.1fs）：%d/%d" % (time.time() - T_START, len([1 for v in f10_map.values() if v.get("mgmt_fee") is not None]), len(ALL_META_CODES)))
     log("F10 基本概况完成：%d/%d" % (len([1 for v in f10_map.values() if v.get("mgmt_fee") is not None]), len(ALL_META_CODES)))
 
     # 3. 实时行情 + SPX 现货日线 + USDCNY 汇率日线
     quotes, es, spx_q, fx_rt = fetch_quotes_all()
     spx_daily = fetch_spx_daily()
+    prev_spx_obj = (prev or {}).get("spx") or {}
+    if prev_spx_obj.get("daily"):
+        for dk, dv in prev_spx_obj["daily"].items():
+            spx_daily.setdefault(dk, dv)
     fx_daily = fetch_fx_daily()
     log("行情：%s；SPX 最新日线 %s=%s；腾讯指数快照 %s；汇率 %s" % (
         len(quotes), max(spx_daily) if spx_daily else None,
@@ -674,7 +742,7 @@ def main():
 
     # 4. 公告索引：5 只场内（2 页，覆盖近期溢价/停复牌历史）+ 16 只场外（1 页）
     jjgg_by_code = {}
-    with ThreadPoolExecutor(max_workers=4) as ex:
+    with ThreadPoolExecutor(max_workers=6) as ex:
         futs = {ex.submit(fetch_jjgg, c, 2 if c in LISTED_BY_CODE else 1, 100): c for c in ALL_META_CODES}
         for f in as_completed(futs):
             c = futs[f]
@@ -683,7 +751,7 @@ def main():
             except Exception:
                 jjgg_by_code[c] = []
 
-    # 5. ETF 停复牌窗口（最近 12 天的停复牌/停牌公告，解析 PDF 缓存）
+    # 5. ETF 停复牌事件：历史事件只用公告日期（来自 JJGG JSON，无需下 PDF）；仅当日停复牌读 PDF 获取几点复牌
     halt_ann_by_listed = {}
     today_str_bjt = today_str
     for item in LISTED:
@@ -694,15 +762,20 @@ def main():
             if "溢价" in t or "停复牌" in t or "停牌" in t:
                 kind = "halt" if ("停复牌" in t or "停牌" in t) else "warn"
                 ev = {"date": a["date"], "title": t, "url": a["url"], "id": a["id"], "kind": kind}
-                if kind == "halt" and a["date"] >= (now_bjt.date() - timedelta(days=15)).isoformat():
-                    pdf = cached_pdf(a["id"])
-                    hd, hs, he = parse_halt_window(pdf.get("text") or "", a["date"])
-                    # 正文里的停牌执行日期优先取「将于YYYY年M月D日…停牌」或标题外正文第一个与公告日接近的日期
-                    compact = re.sub(r"\s+", "", pdf.get("text") or "")
-                    mbody = re.search(r"(?:将于|于)(20\d{2})年(\d{1,2})月(\d{1,2})日[^。]{0,25}停牌", compact)
-                    if mbody:
-                        hd = "%s-%02d-%02d" % (mbody.group(1), int(mbody.group(2)), int(mbody.group(3)))
-                    ev.update({"halt_date": hd, "halt_start": hs, "halt_end": he})
+                if kind == "halt":
+                    ev["halt_date"] = a["date"]
+                    if a["date"] == today_str_bjt:
+                        pdf = cached_pdf(a["id"])
+                        hd, hs, he = parse_halt_window(pdf.get("text") or "", a["date"])
+                        compact = re.sub(r"\s+", "", pdf.get("text") or "")
+                        mbody = re.search(r"(?:将于|于)(20\d{2})年(\d{1,2})月(\d{1,2})日[^。]{0,25}停牌", compact)
+                        if mbody:
+                            hd = "%s-%02d-%02d" % (mbody.group(1), int(mbody.group(2)), int(mbody.group(3)))
+                        if hd != today_str_bjt:
+                            # 若正文里停牌日期不是今天，则不计入今日停复牌（但保留公告本身）
+                            ev["halt_date"] = hd
+                        else:
+                            ev.update({"halt_date": hd, "halt_start": hs, "halt_end": he})
                 evs.append(ev)
         evs.sort(key=lambda x: (x["date"], x["id"]), reverse=True)
         halt_ann_by_listed[c] = evs
@@ -713,10 +786,10 @@ def main():
     holiday_today = {}
     fam_rep = {"摩根": "017641", "博时": "050025", "易方达": "161125", "天弘": "007721",
                "华夏": "018064", "国泰": "017028"}
-    # 为每家代表代码补拉最多 300 条公告索引（单页上限 100），确保 1 月发布的「年度节假日安排」也能命中
+    # 为每家代表代码补拉 200 条公告索引（2 页 × 100），确保 1 月发布的「年度节假日安排」也能命中
     fam_jj_all = {}
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        futs = {ex.submit(fetch_jjgg, code, 3, 100): fam for fam, code in fam_rep.items()}
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        futs = {ex.submit(fetch_jjgg, code, 2, 100): fam for fam, code in fam_rep.items()}
         for f in as_completed(futs):
             fam_jj_all[futs[f]] = f.result()
 
@@ -767,7 +840,7 @@ def main():
     today_md = "%d-%d" % (now_bjt.month, now_bjt.day)
     for fam, cand in fam_annual.items():
         for a in cand:
-            pdf = cached_pdf(a["id"])
+            pdf = cached_pdf(a["id"], need_tables=True)
             text = pdf.get("text") or ""
             if not text or "暂停" not in text:
                 continue
@@ -832,7 +905,7 @@ def main():
     # 8. 组装场内产品（含实时溢价与历史序列）
     listed_out = []
     klines_map = {}
-    with ThreadPoolExecutor(max_workers=5) as ex:
+    with ThreadPoolExecutor(max_workers=3) as ex:
         futs = {ex.submit(fetch_klines, item["sym"], 2013, now_bjt.year): item["code"] for item in LISTED}
         for f in as_completed(futs):
             c = futs[f]
@@ -844,21 +917,40 @@ def main():
     closed_dates = [d for d in common_dates if d < today_str]
     aligned_by_code = {}
 
+    prev_hist = (prev or {}).get("history") or {}
+    prev_h_dates = prev_hist.get("dates") or []
+
     for item in LISTED:
         c = item["code"]
         q = quotes.get(item["sym"], {})
+        prev_r = prev_lmap.get(c) or {}
         nav_map = nav_maps.get(c, {})
         nav_dates = sorted(nav_map)
         price = q.get("price")
+        quote_time = q.get("time")
         last_nav_date = max(nav_dates) if nav_dates else None
         last_nav = nav_map.get(last_nav_date) if last_nav_date else None
+        if price is None and prev_r.get("price") is not None:
+            price = prev_r["price"]
+            quote_time = prev_r.get("quote_time")
+            warnings.append("%s 实时行情本次未取到，沿用上次行情快照（%s）" % (c, quote_time))
+        if last_nav is None and prev_r.get("nav") is not None:
+            last_nav = prev_r["nav"]
+            last_nav_date = prev_r.get("nav_date")
+            warnings.append("%s 最新单位净值本次未取到，沿用上次净值（FSRQ %s）" % (c, last_nav_date))
         lrows = lsjz_map.get(c, [])
-        sgzt = lrows[0]["sgzt"] if lrows else None
-        shzt = lrows[0]["shzt"] if lrows else None
-        f10 = f10_map.get(c, {})
+        sgzt = lrows[0]["sgzt"] if lrows else prev_r.get("sgzt")
+        shzt = lrows[0]["shzt"] if lrows else prev_r.get("shzt")
+        f10 = fill_f10_from_prev(f10_map.get(c, {}), prev_r, c)
 
         # 实时修正（对齐最近已收盘美股现货 SPX + 汇率）
-        spx_base = spx_daily.get(last_nav_date) if last_nav_date else None
+        prior_spx_ds = sorted(d for d in spx_daily if (last_nav_date and d <= last_nav_date))
+        spx_base = spx_daily[prior_spx_ds[-1]] if prior_spx_ds else None
+        # 兜底：若净值日就是最近已收盘美股日（比值 1），或用腾讯快照昨收（净值日比最近收盘早一个交易日时）
+        if spx_base is None and last_nav_date and spx_last_date and last_nav_date == spx_last_date and spx_last_close:
+            spx_base = spx_last_close
+        if spx_base is None and last_nav_date and spx_last_date and last_nav_date < spx_last_date and spx_q.get("prev_close"):
+            spx_base = spx_q["prev_close"]
         fx_base = None
         if last_nav_date and fx_dates:
             prior_fx = [d for d in fx_dates if d <= last_nav_date]
@@ -895,6 +987,16 @@ def main():
             a_arr.append(av)
             b_arr.append(bv)
             n_date_arr.append(d1)
+        # 若净值长历史本次抓取过短（如 pingzhong 超时只剩 lsjz 几条），从上次历史序列按日期重对齐补齐
+        if sum(1 for v in a_arr if v is not None) < 200 and (prev_hist.get("series") or {}).get(c):
+            ps = prev_hist["series"][c]
+            idx_map = {d: i for i, d in enumerate(prev_h_dates)}
+            re_aligned = []
+            for arr in (ps.get("c") or [], ps.get("n") or [], ps.get("a") or [], ps.get("b") or [], ps.get("nd") or []):
+                na = [arr[idx_map[t]] if (t in idx_map and idx_map[t] < len(arr)) else None for t in closed_dates]
+                re_aligned.append(na)
+            c_arr, n_arr, a_arr, b_arr, n_date_arr = re_aligned
+            warnings.append("%s 净值长历史本次未取全，历史曲线沿用上次完整序列重对齐" % c)
         aligned_by_code[c] = (c_arr, n_arr, a_arr, b_arr, n_date_arr)
 
         # 昨收（A股上一交易日收盘）与昨日对齐溢价（从日 K 取 t=today 前最后一个交易日）
@@ -934,7 +1036,7 @@ def main():
             "sgzt": sgzt, "shzt": shzt,
             "price": price, "prev_close": q.get("prev_close") or last_close,
             "last_close": last_close, "last_close_date": last_td,
-            "quote_time": q.get("time"), "quote_chg_pct": q.get("chg_pct"),
+            "quote_time": quote_time, "quote_chg_pct": (q.get("chg_pct") if q.get("chg_pct") is not None else prev_r.get("quote_chg_pct")),
             "amount_wan": q.get("amount_wan"), "market_phase": mphase,
             "today_halts": [{"start": h.get("halt_start"), "end": h.get("halt_end"),
                              "title": h["title"], "url": h["url"], "date": h["date"]} for h in today_halts],
@@ -958,14 +1060,19 @@ def main():
     new_rule_notices_all = []
     for sh in OTC_SHARES:
         c = sh["code"]
+        prev_r = prev_omap.get(c) or {}
         nav_map = nav_maps.get(c, {})
         acc = acc_maps.get(c, {})
         last_nav_date = max(nav_map) if nav_map else None
         last_nav = nav_map.get(last_nav_date) if last_nav_date else None
+        if last_nav is None and prev_r.get("nav") is not None:
+            last_nav = prev_r["nav"]
+            last_nav_date = prev_r.get("nav_date")
+            warnings.append("场外 %s 最新净值本次未取到，沿用上次净值（FSRQ %s）" % (c, last_nav_date))
         lrows = lsjz_map.get(c, [])
-        sgzt = lrows[0]["sgzt"] if lrows else None
-        shzt = lrows[0]["shzt"] if lrows else None
-        f10 = f10_map.get(c, {})
+        sgzt = lrows[0]["sgzt"] if lrows else prev_r.get("sgzt")
+        shzt = lrows[0]["shzt"] if lrows else prev_r.get("shzt")
+        f10 = fill_f10_from_prev(f10_map.get(c, {}), prev_r, c)
 
         # 核对最新业务规则公告：抓该基金自身 JJGG 前 60 条（已在 jjgg_by_code 拉前 100 条）
         new_notices = []
@@ -1074,6 +1181,9 @@ def main():
             log("交叉核对 ibyteai 513500：%d/%d 一致，最大差 %s pp" % (matched, total, cross_check["max_abs_diff_pp"]))
     except Exception as e:
         log("交叉核对跳过：%s" % e)
+    if (not cross_check or (cross_check.get("total") or 0) < 100) and prev and prev.get("cross_check"):
+        cross_check = prev["cross_check"]
+        warnings.append("本轮与参考站抽样核对源未刷新，沿用上次交叉核对结果（%s/%s 天一致）" % (cross_check.get("matched"), cross_check.get("total")))
 
     # 口径纠错实例（11-19 博时 ETF 三种口径对比，用真实计算值）
     err_examples = []
@@ -1091,18 +1201,23 @@ def main():
                 "wrong_same_day": same_v, "aligned": a_map.get(d), "book": b_map.get(d),
             })
 
-    # 组装历史序列对象（压缩为共享日期 + 各产品平行数组）
-    history = {"dates": closed_dates, "series": {}}
-    for item in listed_out:
-        c = item["code"]
-        ca, na, aa, ba, nda = aligned_by_code[c]
-        history["series"][c] = {"c": ca, "n": na, "a": aa, "b": ba, "nd": nda}
+    # 组装历史序列对象（压缩为共享日期 + 各产品平行数组）。
+    # 安全保护：正常新交易日序列只会变长（+1 个已完成交易日），若本次算出的日期数短于上次快照，说明日 K 源异常丢数据，整体沿用上次完整历史。
+    if prev_hist.get("dates") and len(closed_dates) < len(prev_hist["dates"]):
+        warnings.append("本次日 K 历史日期数（%d）异常少于上次（%d），历史曲线整体沿用上次完整快照" % (len(closed_dates), len(prev_hist["dates"])))
+        history = prev_hist
+    else:
+        history = {"dates": closed_dates, "series": {}}
+        for item in listed_out:
+            c = item["code"]
+            ca, na, aa, ba, nda = aligned_by_code[c]
+            history["series"][c] = {"c": ca, "n": na, "a": aa, "b": ba, "nd": nda}
 
     payload_core = {
         "nav_asof": max([x["nav_date"] for x in listed_out if x["nav_date"]] or [None]),
         "today": today_str,
         "us_market_status": us_market_status,
-        "spx": {"last_date": spx_last_date, "last_close": spx_last_close,
+        "spx": {"last_date": spx_last_date, "last_close": spx_last_close, "daily": spx_daily,
                 "base_date_for_nav": listed_out[0]["nav_date"] if listed_out else None,
                 "spx_chg_since_nav_pct": listed_out[0]["r_cash_pct"] if listed_out else None,
                 "tx_snapshot_close": spx_q.get("close"), "tx_snapshot_time": spx_q.get("time")},
@@ -1112,15 +1227,9 @@ def main():
         "listed": listed_out, "otc": otc_out, "history": history,
         "cross_check": cross_check, "err_examples": err_examples,
         "new_rule_notices_count": len(new_rule_notices_all),
+        "warnings": warnings[:20],
     }
     content_hash = hashlib.sha256(json.dumps(payload_core, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-
-    prev = None
-    if os.path.exists(OUT_JSON):
-        try:
-            prev = json.load(open(OUT_JSON, encoding="utf-8"))
-        except Exception:
-            prev = None
 
     if prev and prev.get("content_hash") == content_hash:
         log("核心数据无变化，保留原 generated_at，不重写 funds_premium.json（避免触发无意义 Pages 部署）")
